@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project 6 • Tailings Loss Attribution Simulator</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <div class="eyebrow">PROJECT 6 • MINERAL PROCESSING PARTICLE-LEVEL SIMULATOR</div>
+        <h1>Tailings Loss Attribution: Unliberated vs Misreported vs Entrained</h1>
+      </div>
+      <div class="badges">
+        <span class="badge badge-warn" id="badge-synthetic">SYNTHETIC DATA</span>
+        <span class="badge badge-info" id="badge-calibration">UNCALIBRATED ASSUMPTIONS</span>
+        <span class="badge badge-ok" id="badge-closure">MASS BALANCE: PENDING</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <section class="panel control-panel">
+        <h2>Simulation Controls</h2>
+
+        <div class="control-group">
+          <h3>1. Synthetic Feed (Project 1 Domains)</h3>
+          <label>Particles (count)
+            <input type="number" id="ctrl-n-particles" value="3000" min="100" max="25000" step="100" />
+          </label>
+          <label>Random Seed
+            <input type="number" id="ctrl-seed" value="42" min="0" step="1" />
+          </label>
+          <label>Target Feed P80 (µm)
+            <input type="number" id="ctrl-p80" value="125" min="20" max="350" step="5" />
+          </label>
+          <label>Liberation Degree Factor
+            <input type="number" id="ctrl-lib-degree" value="1.0" min="0.3" max="1.8" step="0.05" />
+          </label>
+          <button class="btn btn-secondary" id="btn-generate-feed">Generate Synthetic Feed</button>
+        </div>
+
+        <div class="control-group">
+          <h3>2. Magnetic Separator (Force Balance)</h3>
+          <label>Separator Sharpness (k)
+            <input type="number" id="ctrl-sharpness" value="3.6" min="0.5" max="15" step="0.2" />
+          </label>
+          <label>Magnetic Field B (T)
+            <input type="number" id="ctrl-b-field" value="1.15" min="0.2" max="3.0" step="0.05" />
+          </label>
+          <label>Field Gradient ∇B (T/m)
+            <input type="number" id="ctrl-grad-b" value="2800" min="100" max="5000" step="100" />
+          </label>
+        </div>
+
+        <div class="control-group">
+          <h3>3. Reverse Flotation & Entrainment</h3>
+          <label>Water Recovery (R<sub>w</sub>)
+            <input type="number" id="ctrl-water-rec" value="0.28" min="0.0" max="0.75" step="0.02" />
+          </label>
+          <label>Entrainment Scale (HZDR-adapted)
+            <input type="number" id="ctrl-ent-scale" value="1.15" min="0.0" max="2.5" step="0.05" />
+          </label>
+          <label>Liberated Hematite Threshold
+            <input type="number" id="ctrl-lib-thresh" value="0.95" min="0.70" max="0.99" step="0.01" />
+          </label>
+          <button class="btn btn-primary" id="btn-simulate">Run Simulation</button>
+        </div>
+
+        <div class="control-group">
+          <h3>4. Grind Scenario (P80 −20%)</h3>
+          <label>Size Reduction Method
+            <select id="ctrl-grind-method">
+              <option value="differential_comminution">Differential Comminution</option>
+              <option value="proportional_scaling">Proportional Scaling (0.8×)</option>
+            </select>
+          </label>
+          <label>Liberation Gain Strength (0–1)
+            <input type="number" id="ctrl-lib-gain" value="0.35" min="0" max="1" step="0.05" />
+          </label>
+          <button class="btn btn-accent" id="btn-grind">Run P80 −20% Scenario</button>
+          <button class="btn btn-outline" id="btn-sensitivity">Run Sensitivity Sweeps</button>
+        </div>
+      </section>
+    </aside>
+
+    <main class="content">
+      <!-- Navigation Tabs -->
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="overview">Overview & Attribution</button>
+        <button class="tab" data-tab="heatmap">Size × Liberation Loss Map</button>
+        <button class="tab" data-tab="streams">Process Streams</button>
+        <button class="tab" data-tab="grind">P80 −20% & Experiments</button>
+        <button class="tab" data-tab="explorer">Particle Explorer</button>
+        <button class="tab" data-tab="assumptions">Assumptions & CSV Exports</button>
+      </nav>
+
+      <!-- TAB 1: OVERVIEW & ATTRIBUTION -->
+      <section class="tab-panel active" id="tab-overview">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Feed Iron Mass</span>
+            <strong class="kpi-value" id="kpi-feed-iron">—</strong>
+            <span class="kpi-sub" id="kpi-feed-p80">Feed P80: —</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Tailings Iron Mass</span>
+            <strong class="kpi-value warn" id="kpi-tail-iron">—</strong>
+            <span class="kpi-sub">Combined magnetic + flotation tails</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Total Iron Loss</span>
+            <strong class="kpi-value warn" id="kpi-loss-pct">—</strong>
+            <span class="kpi-sub">% of feed iron lost to tailings</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Final Iron Recovery</span>
+            <strong class="kpi-value ok" id="kpi-recovery-pct">—</strong>
+            <span class="kpi-sub" id="kpi-lib-share">Liberated Fe share: —</span>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <h2>Tailings Loss Attribution (Three Mutually Exclusive Mechanisms)</h2>
+            <table class="data-table" id="table-mechanisms">
+              <thead>
+                <tr>
+                  <th>Mechanism</th>
+                  <th>Particles</th>
+                  <th>Iron Mass (mg)</th>
+                  <th>% of Feed Iron</th>
+                  <th>Share of Tailings</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="diagnosis-box" id="diagnostic-answers">
+              <h3>Diagnostic Answers</h3>
+              <ul id="diagnostic-list"></ul>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>Mechanism Breakdown Charts</h2>
+            <div class="chart-wrap">
+              <canvas id="chart-mech-bar"></canvas>
+            </div>
+            <div class="chart-wrap small">
+              <canvas id="chart-mech-doughnut"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: HEATMAP -->
+      <section class="tab-panel" id="tab-heatmap">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Size × Liberation Iron Loss Map</h2>
+              <p class="muted">Cell colour intensity indicates iron mass lost (mg) in combined final tailings across particle-size bins and liberation classes.</p>
+            </div>
+            <div class="hotspot-pill" id="heatmap-hotspot">Hotspot: —</div>
+          </div>
+          <div id="heatmap-container" class="heatmap-wrap"></div>
+          <div class="two-col mt-16">
+            <div>
+              <h3>Loss by Particle Size Bin</h3>
+              <div class="chart-wrap">
+                <canvas id="chart-size-loss"></canvas>
+              </div>
+            </div>
+            <div>
+              <h3>Loss by Liberation Class</h3>
+              <div class="chart-wrap">
+                <canvas id="chart-lib-loss"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PROCESS STREAMS -->
+      <section class="tab-panel" id="tab-streams">
+        <div class="panel">
+          <h2>Circuit Flowsheet & Stream Mass Balance</h2>
+          <p class="muted" id="stream-convention-note"></p>
+          <div class="flowsheet" id="flowsheet-cards"></div>
+          <h3 class="mt-16">Mass & Iron Balance Closure Verification</h3>
+          <table class="data-table" id="table-closure">
+            <thead>
+              <tr>
+                <th>Balance Check</th>
+                <th>Closure Error (mg)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 4: GRIND SCENARIO & EXPERIMENTS -->
+      <section class="tab-panel" id="tab-grind">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Grind-Size Scenario: Baseline vs P80 −20%</h2>
+              <p class="muted" id="grind-transform-desc">Click "Run P80 −20% Scenario" to compute loss conversion.</p>
+            </div>
+          </div>
+          <div class="two-col">
+            <div>
+              <table class="data-table" id="table-grind">
+                <thead>
+                  <tr>
+                    <th>Metric</th>
+                    <th>Baseline</th>
+                    <th>P80 −20%</th>
+                    <th>Abs Change</th>
+                    <th>Rel Change</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="chart-grind-compare"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel mt-16">
+          <h2>Sensitivity Experiments (Magnetic Sharpness, Entrainment, Liberation)</h2>
+          <p class="muted" id="sensitivity-status">Click "Run Sensitivity Sweeps" in the sidebar to evaluate parameter sweeps.</p>
+          <div class="three-col">
+            <div class="chart-wrap">
+              <canvas id="chart-sens-mag"></canvas>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="chart-sens-ent"></canvas>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="chart-sens-lib"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: PARTICLE EXPLORER -->
+      <section class="tab-panel" id="tab-explorer">
+        <div class="panel">
+          <h2>Particle-Level Explorer</h2>
+          <div class="filter-bar">
+            <label>Min Size (µm)<input type="number" id="flt-min-size" placeholder="0" /></label>
+            <label>Max Size (µm)<input type="number" id="flt-max-size" placeholder="300" /></label>
+            <label>Min Hematite Frac<input type="number" id="flt-min-hem" step="0.05" min="0" max="1" placeholder="0.0" /></label>
+            <label>Max Hematite Frac<input type="number" id="flt-max-hem" step="0.05" min="0" max="1" placeholder="1.0" /></label>
+            <label>Liberation Class
+              <select id="flt-lib">
+                <option value="All">All</option>
+                <option value="Liberated hematite">Liberated hematite</option>
+                <option value="Composite">Composite</option>
+                <option value="Quartz-rich">Quartz-rich</option>
+              </select>
+            </label>
+            <label>Loss Mechanism
+              <select id="flt-mech">
+                <option value="All">All</option>
+                <option value="Unliberated">Unliberated</option>
+                <option value="Misreported">Misreported</option>
+                <option value="Entrained">Entrained</option>
+                <option value="None (Concentrate)">None (Concentrate)</option>
+                <option value="Non-Iron Gangue">Non-Iron Gangue</option>
+              </select>
+            </label>
+            <label>Final Stream
+              <select id="flt-stream">
+                <option value="All">All</option>
+                <option value="Final Concentrate">Final Concentrate</option>
+                <option value="Magnetic Tailings">Magnetic Tailings</option>
+                <option value="Flotation Tailings">Flotation Tailings</option>
+              </select>
+            </label>
+            <button class="btn btn-primary" id="btn-filter-particles">Filter</button>
+          </div>
+          <div class="explorer-meta" id="explorer-meta">Showing 0 particles</div>
+          <div class="table-scroll">
+            <table class="data-table compact" id="table-particles">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Origin</th>
+                  <th>Domain</th>
+                  <th>Size (µm)</th>
+                  <th>Mass (mg)</th>
+                  <th>Hem Frac</th>
+                  <th>Liberation</th>
+                  <th>Density (kg/m³)</th>
+                  <th>χ (SI)</th>
+                  <th>Final Stream</th>
+                  <th>Primary Loss Label</th>
+                  <th>Diagnostic Flag</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button class="btn btn-outline" id="btn-prev-page">Previous</button>
+            <span id="page-info">Page 1</span>
+            <button class="btn btn-outline" id="btn-next-page">Next</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: ASSUMPTIONS & EXPORTS -->
+      <section class="tab-panel" id="tab-assumptions">
+        <div class="panel">
+          <h2>Model Assumptions, Calibration Status & CSV Downloads</h2>
+          <div class="disclosure-grid" id="disclosure-cards"></div>
+          <h3 class="mt-16">Download Outputs</h3>
+          <div class="download-row">
+            <a class="btn btn-primary" href="/api/results/particles.csv" download>Download particle_results.csv</a>
+            <a class="btn btn-secondary" href="/api/results/summary.csv" download>Download loss_summary.csv</a>
+            <a class="btn btn-outline" href="/api/results/feed.csv" download>Download synthetic_feed_particles.csv</a>
+          </div>
+          <h3 class="mt-16">Active Configuration Parameters (JSON)</h3>
+          <pre class="code-block" id="config-json"></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

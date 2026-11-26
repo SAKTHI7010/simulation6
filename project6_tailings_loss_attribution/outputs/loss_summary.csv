@@ -1,0 +1,10 @@
+category,name,particle_count,particle_mass_mg,iron_mass_mg,pct_of_feed_iron,pct_of_tailings_iron
+Loss Mechanism,Unliberated,1634,1348.334286,392.562032,21.2704,63.4435
+Loss Mechanism,Misreported,188,162.579141,158.681487,8.5979,25.6452
+Loss Mechanism,Entrained,58,69.204539,67.514706,3.6582,10.9113
+Process Stream,feed,3000,3000.000014,1845.579236,100.0,
+Process Stream,magnetic_concentrate,2160,2415.791627,1712.682415,92.7992,
+Process Stream,magnetic_tailings,840,584.208387,132.896822,7.2008,
+Process Stream,flotation_concentrate,1120,1419.882048,1226.821012,66.4735,
+Process Stream,flotation_tailings,1040,995.909579,485.861402,26.3257,
+Process Stream,total_tailings,1880,1580.117966,618.758224,33.5265,
